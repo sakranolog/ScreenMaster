@@ -1,0 +1,10 @@
+# Swift / SwiftPM build output
+.build/
+*.swiftpm
+
+# Built app bundle and installer (regenerate with ./build.sh && ./build-dmg.sh)
+ScreenMaster.app/
+ScreenMaster.dmg
+
+# macOS
+.DS_Store
