@@ -1,14 +1,16 @@
 import AppKit
 
-/// A settings window: record the hotkey, choose the save folder, toggle launch
-/// at login, and a quick "how to capture" guide (including the Space trick).
+/// A settings window: record the hotkey, choose the save folder, toggle the
+/// freeze-screen capture mode and launch at login, and a quick "how to
+/// capture" guide (including the Space trick).
 final class SettingsWindowController: NSWindowController {
 
-    private var folderLabel: NSTextField!
+    private var folderButton: NSButton!
     private var loginCheckbox: NSButton!
+    private var freezeCheckbox: NSButton!
 
     private let winWidth: CGFloat = 480
-    private let winHeight: CGFloat = 516
+    private let winHeight: CGFloat = 676
     private let pad: CGFloat = 28
 
     /// Top-down layout cursor: the y-coordinate of the top edge of the next row.
@@ -16,7 +18,7 @@ final class SettingsWindowController: NSWindowController {
 
     convenience init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 516),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 676),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -65,13 +67,33 @@ final class SettingsWindowController: NSWindowController {
         chooseButton.frame = NSRect(x: rightEdge - 96, y: folderTop - 30, width: 96, height: 30)
         content.addSubview(chooseButton)
 
-        folderLabel = makeBody(Settings.shared.saveFolderURL.path, size: 12, color: .labelColor)
-        folderLabel.lineBreakMode = .byTruncatingMiddle
-        folderLabel.maximumNumberOfLines = 1
-        folderLabel.toolTip = Settings.shared.saveFolderURL.path
-        folderLabel.frame = NSRect(x: pad, y: folderTop - 26, width: contentWidth - 110, height: 22)
-        content.addSubview(folderLabel)
+        folderButton = LinkButton(title: "", target: self, action: #selector(openFolderInFinder))
+        folderButton.isBordered = false
+        folderButton.alignment = .left
+        folderButton.frame = NSRect(x: pad, y: folderTop - 26, width: contentWidth - 110, height: 22)
+        updateFolderButton()
+        content.addSubview(folderButton)
         cursor = folderTop - 30 - 14
+
+        addSeparator(to: content)
+
+        // ───────────────────────── Capture ────────────────────────
+        addHeader("CAPTURE", to: content)
+
+        freezeCheckbox = NSButton(checkboxWithTitle: "Freeze the screen while capturing",
+                                  target: self, action: #selector(toggleFreeze(_:)))
+        freezeCheckbox.state = Settings.shared.freezeScreen ? .on : .off
+        freezeCheckbox.frame = NSRect(x: pad, y: cursor - 22, width: contentWidth, height: 22)
+        content.addSubview(freezeCheckbox)
+        cursor -= 22 + 4
+
+        let freezeHint = makeBody("The screen holds still from the moment you press the hotkey. "
+                                  + "Turn off to keep it live (useful for catching the right video frame) — "
+                                  + "the pixels are grabbed when you save.",
+                                  size: 11, color: .secondaryLabelColor)
+        freezeHint.frame = NSRect(x: pad + 18, y: cursor - 42, width: contentWidth - 18, height: 42)
+        content.addSubview(freezeHint)
+        cursor -= 42 + 12
 
         addSeparator(to: content)
 
@@ -94,9 +116,10 @@ final class SettingsWindowController: NSWindowController {
 
         let steps: [(String, String)] = [
             ("⌨︎", "Press your hotkey anywhere to start a capture."),
-            ("⤢", "Drag to select a rectangular area."),
-            ("␣", "Press Space to switch to window mode, then click a window to grab it (with shadow)."),
-            ("⎋", "Press Esc to cancel.")
+            ("⤢", "Drag to select an area, or press Space and click a window to grab it."),
+            ("✏︎", "Annotate with the toolbar — drag handles or use the ↑↓←→ keys to adjust."),
+            ("🛡", "The shield suggests blur over emails, keys and other sensitive info."),
+            ("⏎", "Return / double-click / ✓ saves and copies. ⌘Z undoes, Esc cancels.")
         ]
         for (glyph, text) in steps {
             let top = cursor
@@ -151,6 +174,10 @@ final class SettingsWindowController: NSWindowController {
 
     // MARK: - Actions
 
+    @objc private func toggleFreeze(_ sender: NSButton) {
+        Settings.shared.freezeScreen = sender.state == .on
+    }
+
     @objc private func toggleLogin(_ sender: NSButton) {
         let nowEnabled = LoginItem.setEnabled(sender.state == .on)
         // Re-sync the checkbox in case the OS rejected the change.
@@ -167,17 +194,44 @@ final class SettingsWindowController: NSWindowController {
         panel.prompt = "Choose"
         if panel.runModal() == .OK, let url = panel.url {
             Settings.shared.saveFolderURL = url
-            folderLabel.stringValue = url.path
-            folderLabel.toolTip = url.path
+            updateFolderButton()
         }
+    }
+
+    @objc private func openFolderInFinder() {
+        let folder = Settings.shared.saveFolderURL
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(folder)
+    }
+
+    private func updateFolderButton() {
+        let path = Settings.shared.saveFolderURL.path
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingMiddle
+        style.alignment = .left
+        folderButton.attributedTitle = NSAttributedString(string: path, attributes: [
+            .font: NSFont.systemFont(ofSize: 12),
+            .foregroundColor: NSColor.linkColor,
+            .paragraphStyle: style,
+        ])
+        folderButton.toolTip = "\(path)\nClick to open in Finder"
     }
 
     func show() {
         // Reflect any external changes to the login-item state.
         loginCheckbox?.state = LoginItem.isEnabled ? .on : .off
+        freezeCheckbox?.state = Settings.shared.freezeScreen ? .on : .off
         NSApp.activate(ignoringOtherApps: true)
         window?.center()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// A borderless text button that shows the pointing-hand cursor, so the save
+/// folder path reads as the link it is.
+private final class LinkButton: NSButton {
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
     }
 }

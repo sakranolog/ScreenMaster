@@ -41,7 +41,7 @@ final class AboutWindowController: NSWindowController {
         y -= 30
 
         // Version
-        let version = makeLabel("Version 1.0", size: 11, weight: .regular, align: .center)
+        let version = makeLabel("Version 2.0", size: 11, weight: .regular, align: .center)
         version.textColor = .secondaryLabelColor
         version.frame = NSRect(x: 0, y: y - 16, width: width, height: 16)
         content.addSubview(version)
@@ -70,10 +70,11 @@ final class AboutWindowController: NSWindowController {
             "Tips while selecting:\n"
             + "•  Drag to grab a rectangular area\n"
             + "•  Press Space to switch to window mode, then click a window\n"
+            + "•  Annotate with the floating toolbar, then press Return to save\n"
             + "•  Press Esc to cancel",
             size: 11, weight: .regular, align: .left)
-        tips.frame = NSRect(x: pad, y: y - 76, width: width - pad * 2, height: 76)
-        tips.maximumNumberOfLines = 5
+        tips.frame = NSRect(x: pad, y: y - 92, width: width - pad * 2, height: 92)
+        tips.maximumNumberOfLines = 6
         tips.textColor = .secondaryLabelColor
         content.addSubview(tips)
     }

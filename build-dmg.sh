@@ -49,10 +49,15 @@ ScreenMaster — quick install
 How to use
 ----------
 • It lives in the menu bar (camera-viewfinder icon), not the Dock.
-• Press the hotkey (default ⌘⇧7) anywhere to capture.
+• Press the hotkey (default ⌘⇧7) anywhere — the screen freezes at that frame.
 • Drag a region, OR press Space to grab a whole window, OR Esc to cancel.
-• Every shot is saved to your chosen folder AND copied to the clipboard.
-• Change the hotkey / folder under the menu ▸ Settings.
+• A floating toolbar lets you add arrows, shapes, text, step numbers and
+  blur — hover any button for help. The 🛡 button auto-suggests blurring
+  emails, names and keys (all on-device, nothing leaves your Mac).
+• Press Return (or ✓) to finish: every shot is saved to your chosen folder
+  AND copied to the clipboard. A corner thumbnail lets you drag it straight
+  into Slack/Mail as a file.
+• Change the hotkey / folder / freeze mode under the menu ▸ Settings.
 
 Made by Sakranolog.
 TXT

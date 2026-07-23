@@ -12,6 +12,10 @@ final class Settings {
         static let saveFolder = "saveFolder.path"
         static let configured = "configured"
         static let appliedDefaultLoginItem = "appliedDefaultLoginItem"
+        static let freezeScreen = "capture.freezeScreen"
+        static let lastTool = "annotate.lastTool"
+        static let lastColorIndex = "annotate.lastColorIndex"
+        static let lastSize = "annotate.lastSize"
     }
 
     private init() {
@@ -41,6 +45,14 @@ final class Settings {
         set { defaults.set(newValue, forKey: Keys.appliedDefaultLoginItem) }
     }
 
+    /// Freeze the screen at the moment the capture starts (default on).
+    /// When off, the screen stays live under the selection overlay and the
+    /// pixels are grabbed when the capture is confirmed.
+    var freezeScreen: Bool {
+        get { defaults.object(forKey: Keys.freezeScreen) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Keys.freezeScreen) }
+    }
+
     var saveFolderURL: URL {
         get {
             if let path = defaults.string(forKey: Keys.saveFolder) {
@@ -49,6 +61,32 @@ final class Settings {
             return defaultFolder()
         }
         set { defaults.set(newValue.path, forKey: Keys.saveFolder) }
+    }
+
+    // Last-used annotation tool, color and size, restored per session.
+
+    var lastTool: AnnotationTool {
+        get {
+            let raw = defaults.string(forKey: Keys.lastTool) ?? ""
+            return AnnotationTool(rawValue: raw) ?? .arrow
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.lastTool) }
+    }
+
+    var lastColorIndex: Int {
+        get {
+            let index = defaults.integer(forKey: Keys.lastColorIndex)
+            return ToolbarPalette.colors.indices.contains(index) ? index : 0
+        }
+        set { defaults.set(newValue, forKey: Keys.lastColorIndex) }
+    }
+
+    var lastSize: StrokeSize {
+        get {
+            guard let raw = defaults.object(forKey: Keys.lastSize) as? Int else { return .medium }
+            return StrokeSize(rawValue: raw) ?? .medium
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.lastSize) }
     }
 
     private func defaultFolder() -> URL {
