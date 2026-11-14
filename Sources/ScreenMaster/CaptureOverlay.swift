@@ -37,6 +37,11 @@ final class OverlayPanel: NSPanel {
             session?.undo()
             return true
         }
+        if event.modifierFlags.contains(.command),
+           event.charactersIgnoringModifiers?.lowercased() == "r" {
+            session?.startRecording()
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -272,6 +277,9 @@ final class SelectionView: NSView, NSTextFieldDelegate {
             defer { dragOrigin = nil; dragRect = nil }
             if let rect = dragRect, rect.width >= 4, rect.height >= 4 {
                 session.select(rect: rect, in: self)
+            } else if session.isRecordMode {
+                // Record mode: a plain click records the whole screen.
+                session.select(rect: bounds, in: self)
             }
         case .selectionHandle:
             session.selectionDidChange(commit: true)
@@ -662,7 +670,8 @@ final class SelectionView: NSView, NSTextFieldDelegate {
     }
 
     private func drawSizeBadge(for rect: CGRect) {
-        let text = "\(Int(round(rect.width * pixelScale))) × \(Int(round(rect.height * pixelScale)))"
+        let rec = session?.isRecordMode == true ? "● REC   " : ""
+        let text = rec + "\(Int(round(rect.width * pixelScale))) × \(Int(round(rect.height * pixelScale)))"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white,
@@ -677,7 +686,8 @@ final class SelectionView: NSView, NSTextFieldDelegate {
         badge.origin.x = max(badge.origin.x, 4)
 
         let pill = NSBezierPath(roundedRect: badge, xRadius: 4, yRadius: 4)
-        NSColor.black.withAlphaComponent(0.65).setFill()
+        (rec.isEmpty ? NSColor.black.withAlphaComponent(0.65)
+                     : NSColor.systemRed.withAlphaComponent(0.85)).setFill()
         pill.fill()
         (text as NSString).draw(at: CGPoint(x: badge.minX + padding.width,
                                             y: badge.minY + padding.height),
@@ -688,6 +698,10 @@ final class SelectionView: NSView, NSTextFieldDelegate {
         guard let session, selectionRect == nil, dragRect == nil, dragOrigin == nil else { return }
         let text: String
         switch session.phase {
+        case .selecting where session.isRecordMode:
+            text = "● Drag to record an area   ·   Click: whole screen   ·   Space: window   ·   Esc: cancel"
+        case .windowPick where session.isRecordMode:
+            text = "● Click a window to record it   ·   Space: area mode   ·   Esc: cancel"
         case .selecting:
             text = "Drag to select an area   ·   Space: window mode   ·   Esc: cancel"
         case .windowPick:

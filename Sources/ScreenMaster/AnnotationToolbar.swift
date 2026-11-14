@@ -155,6 +155,18 @@ final class AnnotationToolbar: NSPanel {
         root.addSubview(cancel)
         x += buttonSize + 2
 
+        if !session.isEditMode {
+            x = addSeparator(to: root, x: x)
+            let record = makeButton(
+                symbol: "record.circle",
+                tooltip: "Record this area as video (⌘R) — your annotations stay on top. "
+                       + "Stop with the red pill, the menu-bar timer or the record hotkey.",
+                action: #selector(recordClicked), x: x, y: y)
+            record.contentTintColor = .systemRed
+            root.addSubview(record)
+            x += buttonSize + 2
+        }
+
         let confirm = makeButton(symbol: "checkmark",
                                  tooltip: "Save & copy (Return, or double-click the selection)",
                                  action: #selector(confirmClicked), x: x, y: y)
@@ -315,6 +327,7 @@ final class AnnotationToolbar: NSPanel {
     @objc private func undoClicked() { session.undo() }
     @objc private func cancelClicked() { session.cancel() }
     @objc private func confirmClicked() { session.confirm() }
+    @objc private func recordClicked() { session.startRecording() }
 
     private static func swatchImage(_ color: NSColor, diameter: CGFloat) -> NSImage {
         NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in

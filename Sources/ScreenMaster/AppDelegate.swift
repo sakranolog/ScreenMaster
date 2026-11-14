@@ -8,7 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var aboutController: AboutWindowController?
 
     private var captureItem: NSMenuItem!
+    private var recordItem: NSMenuItem!
     private var editLastItem: NSMenuItem!
+    private var statusMenu: NSMenu!
     private let recentsMenu = NSMenu()
     private var thumbnailCache: [URL: (modified: Date, image: NSImage)] = [:]
 
@@ -26,6 +28,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         HotKeyManager.shared.register(keyCode: Settings.shared.keyCode,
                                       modifiers: Settings.shared.modifiers)
+
+        HotKeyManager.shared.setHandler(for: .record) {
+            ScreenshotManager.recordArea()
+        }
+        HotKeyManager.shared.register(.record, keyCode: Settings.shared.recordKeyCode,
+                                      modifiers: Settings.shared.recordModifiers)
+
+        RecordingController.shared.onStateChange = { [weak self] state in
+            self?.updateStatusItem(for: state)
+        }
+    }
+
+    // MARK: - Recording indicator
+
+    /// While recording, the menu-bar icon becomes a red "● 0:12" timer and a
+    /// click on it stops the recording. Otherwise it's the normal menu.
+    private func updateStatusItem(for state: RecordingController.State) {
+        guard let button = statusItem.button else { return }
+        switch state {
+        case .idle:
+            button.image = NSImage(systemSymbolName: "camera.viewfinder",
+                                   accessibilityDescription: "ScreenMaster")
+            button.title = ""
+            button.imagePosition = .imageOnly
+            button.toolTip = nil
+            button.target = nil
+            button.action = nil
+            statusItem.menu = statusMenu
+        case .countdown, .recording:
+            let config = NSImage.SymbolConfiguration(paletteColors: [.systemRed])
+            let image = NSImage(systemSymbolName: "record.circle.fill",
+                                accessibilityDescription: "Stop recording")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = false
+            button.image = image
+            button.imagePosition = .imageLeading
+            let time = state == .countdown
+                ? "…" : RecordingController.format(RecordingController.shared.elapsed)
+            button.attributedTitle = NSAttributedString(string: " " + time, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+            ])
+            button.toolTip = "Click to stop recording"
+            statusItem.menu = nil
+            button.target = self
+            button.action = #selector(stopRecording)
+        }
+    }
+
+    @objc private func stopRecording() {
+        RecordingController.shared.stop()
     }
 
     private func setupStatusItem() {
@@ -44,6 +96,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  action: #selector(capture), keyEquivalent: "")
         captureItem.target = self
         menu.addItem(captureItem)
+
+        recordItem = NSMenuItem(title: "Record Area", action: #selector(record), keyEquivalent: "")
+        recordItem.target = self
+        recordItem.image = NSImage(systemSymbolName: "record.circle",
+                                   accessibilityDescription: "Record")
+        menu.addItem(recordItem)
 
         editLastItem = NSMenuItem(title: "Edit Last Capture",
                                   action: #selector(editLast), keyEquivalent: "")
@@ -76,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Refresh the shortcut label + recents each time the menu opens.
         menu.delegate = self
+        statusMenu = menu
         statusItem.menu = menu
     }
 
@@ -105,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.image = thumb
             item.representedObject = url
             item.toolTip = "\(url.lastPathComponent)\nClick to copy · Hold ⌥ to reveal in Finder"
+            if ScreenshotManager.isVideo(url) { item.title = "▶ " + title }
             recentsMenu.addItem(item)
 
             // ⌥-variant: reveal in Finder instead of copying.
@@ -133,6 +193,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let cached = thumbnailCache[url], cached.modified == modified {
             return cached.image
         }
+        if ScreenshotManager.isVideo(url) {
+            guard let poster = ScreenshotManager.videoPoster(url, maxPixelSize: 320) else { return nil }
+            let scale = min(130 / poster.size.width, 84 / poster.size.height, 1)
+            let size = NSSize(width: poster.size.width * scale, height: poster.size.height * scale)
+            let image = NSImage(size: size, flipped: false) { rect in
+                poster.draw(in: rect)
+                let play = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 22, weight: .regular)
+                        .applying(.init(paletteColors: [.white])))
+                let side: CGFloat = 24
+                play?.draw(in: CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2,
+                                      width: side, height: side))
+                return true
+            }
+            thumbnailCache[url] = (modified, image)
+            return image
+        }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -153,6 +230,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func capture() {
         ScreenshotManager.captureArea()
+    }
+
+    @objc private func record() {
+        ScreenshotManager.recordArea()
     }
 
     @objc private func editLast() {
@@ -200,7 +281,11 @@ extension AppDelegate: NSMenuDelegate {
         let shortcut = KeyCodes.describe(keyCode: Settings.shared.keyCode,
                                          modifiers: Settings.shared.modifiers)
         captureItem.title = "Capture Area  (\(shortcut))"
-        editLastItem.isEnabled = !ScreenshotManager.recentCaptureURLs(limit: 1).isEmpty
+        let recordShortcut = KeyCodes.describe(keyCode: Settings.shared.recordKeyCode,
+                                               modifiers: Settings.shared.recordModifiers)
+        recordItem.title = "Record Area  (\(recordShortcut))"
+        editLastItem.isEnabled =
+            !ScreenshotManager.recentCaptureURLs(limit: 1, includeVideos: false).isEmpty
         rebuildRecentsMenu()
     }
 }

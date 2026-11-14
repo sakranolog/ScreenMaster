@@ -18,6 +18,8 @@ A tiny macOS menu-bar app for area screenshots — like ShareX on Windows.
 - Press `Return` (or `✓`) — the PNG is **saved to a folder** of your choice
   (default `~/Pictures/ScreenMaster`)
 - ...and **copied to the clipboard**, ready to paste
+- Press **`⌘⇧8`** (or ● in the toolbar) to **record the area as an MP4** instead —
+  same drag, press again to stop
 
 ## Build
 

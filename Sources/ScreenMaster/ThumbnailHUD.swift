@@ -15,9 +15,10 @@ final class ThumbnailHUD: NSPanel {
     // MARK: - Entry points
 
     /// Show the capture card in the bottom-right of `screen`.
-    static func showCapture(image: NSImage, fileURL: URL, on screen: NSScreen?) {
+    static func showCapture(image: NSImage, fileURL: URL, on screen: NSScreen?,
+                            isVideo: Bool = false) {
         let hud = ThumbnailHUD()
-        hud.buildCaptureUI(image: image, fileURL: fileURL)
+        hud.buildCaptureUI(image: image, fileURL: fileURL, isVideo: isVideo)
         hud.present(on: screen)
     }
 
@@ -68,7 +69,7 @@ final class ThumbnailHUD: NSPanel {
         return root
     }
 
-    private func buildCaptureUI(image: NSImage, fileURL: URL) {
+    private func buildCaptureUI(image: NSImage, fileURL: URL, isVideo: Bool) {
         self.fileURL = fileURL
 
         let maxThumb = NSSize(width: 224, height: 150)
@@ -95,13 +96,35 @@ final class ThumbnailHUD: NSPanel {
         thumb.layer?.borderWidth = 1
         thumb.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
         thumb.fileURL = fileURL
-        thumb.toolTip = "Click to open — or drag into another app"
+        thumb.toolTip = isVideo ? "Click to play — or drag into another app"
+                                : "Click to open — or drag into another app"
         thumb.onClick = { [weak self] in
             NSWorkspace.shared.open(fileURL)
             self?.dismiss()
         }
         thumb.onDragStarted = { [weak self] in self?.dismissWork?.cancel() }
         root.addSubview(thumb)
+
+        if isVideo {
+            // ▶ badge so a recording reads as a video at a glance.
+            let badge = NSImageView(frame: NSRect(x: thumb.frame.midX - 18, y: thumb.frame.midY - 18,
+                                                  width: 36, height: 36))
+            badge.image = NSImage(systemSymbolName: "play.circle.fill",
+                                  accessibilityDescription: "Video")?
+                .withSymbolConfiguration(.init(pointSize: 30, weight: .regular))
+            badge.contentTintColor = NSColor.white.withAlphaComponent(0.92)
+            badge.shadow = {
+                let shadow = NSShadow()
+                shadow.shadowBlurRadius = 6
+                shadow.shadowColor = NSColor.black.withAlphaComponent(0.6)
+                return shadow
+            }()
+            // Clicks fall through to the thumbnail underneath.
+            let passthrough = PassthroughView(frame: badge.frame)
+            badge.frame.origin = .zero
+            passthrough.addSubview(badge)
+            root.addSubview(passthrough)
+        }
 
         // Action row: Open · Reveal · Undo
         let actions: [(String, String, Selector)] = [
@@ -262,6 +285,11 @@ private final class DraggableThumbnailView: NSImageView, NSDraggingSource {
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         .copy
     }
+}
+
+/// Ignores the mouse so the thumbnail under it gets clicks and drags.
+private final class PassthroughView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// Small borderless text button used on the HUD's action row.

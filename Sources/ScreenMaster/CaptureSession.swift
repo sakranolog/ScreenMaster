@@ -13,6 +13,9 @@ struct CaptureResult {
 enum CaptureOutcome {
     case image(CaptureResult, pin: Bool)
     case text(String, globalRect: CGRect)
+    /// Start a screen recording of this region. `overlay` holds annotations
+    /// to keep on top of the region for the whole recording.
+    case record(globalRect: CGRect, displayID: CGDirectDisplayID, overlay: NSImage?)
 }
 
 /// A privacy-scan suggestion: a proposed pixelate area the user can toggle.
@@ -31,6 +34,8 @@ final class CaptureSession {
         case capture(freeze: Bool)
         /// Re-annotate an existing image (Edit Last Capture).
         case edit(image: CGImage, pointSize: CGSize)
+        /// Pick a region (or window, or whole screen) and start recording it.
+        case record
     }
 
     enum Phase {
@@ -47,9 +52,17 @@ final class CaptureSession {
         return false
     }
 
+    var isRecordMode: Bool {
+        if case .record = mode { return true }
+        return false
+    }
+
     private var freeze: Bool {
-        if case .capture(let freeze) = mode { return freeze }
-        return true
+        switch mode {
+        case .capture(let freeze): return freeze
+        case .edit: return true
+        case .record: return false
+        }
     }
 
     // MARK: - Tool state (persisted across sessions)
@@ -132,6 +145,10 @@ final class CaptureSession {
         switch mode {
         case .edit(let image, let pointSize):
             beginEditing(image: image, pointSize: pointSize)
+
+        case .record:
+            snapWindowFrames = DisplayCapturer.onScreenWindowFrames()
+            showPanels(frozenImages: [:])
 
         case .capture(let freeze):
             snapWindowFrames = DisplayCapturer.onScreenWindowFrames()
@@ -231,6 +248,12 @@ final class CaptureSession {
     /// Called by a view when the user finishes dragging a region (or clicks a
     /// window in window-pick mode).
     func select(rect: CGRect, in view: SelectionView) {
+        if isRecordMode {
+            // Record mode: letting go of the drag starts the recording.
+            finish(.record(globalRect: view.globalRect(for: rect), displayID: view.displayID,
+                           overlay: nil))
+            return
+        }
         phase = .annotating
         selectionView = view
         view.selectionRect = rect
@@ -495,6 +518,46 @@ final class CaptureSession {
         }
     }
 
+    /// Toolbar ● / ⌘R: record the selected area as video instead. Annotations
+    /// and enabled privacy blurs stay on top of the region while recording.
+    func startRecording() {
+        guard phase == .annotating, !isEditMode,
+              let view = selectionView,
+              let selection = view.selectionRect else { return }
+        view.commitTextEditing()
+        let toDraw = suggestions.filter(\.enabled).map(\.annotation) + annotations
+        let overlay = Self.overlayImage(annotations: toDraw, selection: selection,
+                                        source: view.previewSource, imageRect: view.imageRect,
+                                        fallbackScale: view.window?.backingScaleFactor ?? 2)
+        finish(.record(globalRect: view.globalRect(for: selection), displayID: view.displayID,
+                       overlay: overlay))
+    }
+
+    /// Annotations alone on a transparent canvas the size of the selection.
+    private static func overlayImage(annotations: [Annotation], selection: CGRect,
+                                     source: CGImage?, imageRect: CGRect,
+                                     fallbackScale: CGFloat) -> NSImage? {
+        guard !annotations.isEmpty else { return nil }
+        let scale = source.map { CGFloat($0.width) / imageRect.width } ?? fallbackScale
+        let width = max(1, Int((selection.width * scale).rounded()))
+        let height = max(1, Int((selection.height * scale).rounded()))
+        guard let ctx = CGContext(data: nil, width: width, height: height,
+                                  bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.translateBy(x: -selection.minX, y: -selection.minY)
+        for annotation in annotations {
+            AnnotationRenderer.draw(annotation, source: source, imageRect: imageRect)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: image, size: selection.size)
+    }
+
     /// OCR the selection and finish with the recognized text (copy-text tool).
     func ocrCopy() {
         guard phase == .annotating,
@@ -526,6 +589,8 @@ final class CaptureSession {
         switch mode {
         case .edit(let image, _):
             completion(image)
+        case .record:
+            completion(nil)
         case .capture(let freeze):
             if freeze, let frozen = view.frozenImage {
                 completion(frozen)

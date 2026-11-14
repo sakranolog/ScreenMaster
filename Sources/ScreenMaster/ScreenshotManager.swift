@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 /// Starts capture/edit sessions and handles their outcomes: saving PNGs,
 /// clipboard, the post-capture thumbnail HUD, pins and OCR toasts.
@@ -16,10 +17,23 @@ enum ScreenshotManager {
         start(mode: .capture(freeze: Settings.shared.freezeScreen))
     }
 
+    /// Record-hotkey / menu: start picking a region to record — or, if a
+    /// recording is running, stop and save it. If a screenshot selection is
+    /// already open, record that selection instead.
+    static func recordArea() {
+        if RecordingController.shared.isActive {
+            RecordingController.shared.stop()
+        } else if let session {
+            if session.phase == .annotating { session.startRecording() }
+        } else {
+            start(mode: .record)
+        }
+    }
+
     /// Reopen the most recent screenshot in the annotator. Saves as a new
     /// file on confirm (never overwrites the original).
     static func editLastCapture() {
-        guard let url = recentCaptureURLs(limit: 1).first,
+        guard let url = recentCaptureURLs(limit: 1, includeVideos: false).first,
               let data = try? Data(contentsOf: url),
               let rep = NSBitmapImageRep(data: data),
               let image = rep.cgImage
@@ -68,6 +82,12 @@ enum ScreenshotManager {
         switch outcome {
         case .image(let result, let pin):
             deliver(result, to: folder, pin: pin)
+
+        case .record(let globalRect, let displayID, let overlay):
+            guard let screen = NSScreen.screens.first(where: { $0.displayID == displayID })
+            else { return }
+            RecordingController.shared.start(globalRect: globalRect, screen: screen,
+                                             overlay: overlay, folder: folder)
 
         case .text(let text, let globalRect):
             let screen = screenContaining(globalRect)
@@ -121,10 +141,39 @@ enum ScreenshotManager {
         }
     }
 
+    /// A finished recording: copy the file to the clipboard (paste into
+    /// Slack, Mail, Finder…) and show the thumbnail card.
+    static func deliverRecording(_ url: URL, globalRect: CGRect) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([url as NSURL])
+        NSSound(named: "Pop")?.play()
+
+        let poster = videoPoster(url, maxPixelSize: 600)
+            ?? NSImage(systemSymbolName: "video", accessibilityDescription: nil)
+            ?? NSImage(size: globalRect.size)
+        ThumbnailHUD.showCapture(image: poster, fileURL: url,
+                                 on: screenContaining(globalRect), isVideo: true)
+    }
+
+    /// First frame of a video, for thumbnails.
+    static func videoPoster(_ url: URL, maxPixelSize: CGFloat) -> NSImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
+        guard let cg = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
+    }
+
+    static func isVideo(_ url: URL) -> Bool {
+        ["mp4", "mov"].contains(url.pathExtension.lowercased())
+    }
+
     // MARK: - Recent captures
 
-    /// Newest screenshots in the save folder, most recent first.
-    static func recentCaptureURLs(limit: Int) -> [URL] {
+    /// Newest screenshots (and, optionally, recordings) in the save folder,
+    /// most recent first.
+    static func recentCaptureURLs(limit: Int, includeVideos: Bool = true) -> [URL] {
         let folder = Settings.shared.saveFolderURL
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
@@ -136,7 +185,7 @@ enum ScreenshotManager {
                 .contentModificationDate ?? .distantPast
         }
         return urls
-            .filter { $0.pathExtension.lowercased() == "png" }
+            .filter { $0.pathExtension.lowercased() == "png" || (includeVideos && isVideo($0)) }
             .sorted { modified($0) > modified($1) }
             .prefix(limit)
             .map { $0 }
@@ -144,6 +193,14 @@ enum ScreenshotManager {
 
     /// Copy a saved capture back onto the clipboard (Recent Captures menu).
     static func copyImageFile(_ url: URL) {
+        if isVideo(url) {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.writeObjects([url as NSURL])
+            NSSound(named: "Pop")?.play()
+            ThumbnailHUD.showToast("Copied video to clipboard", on: NSScreen.main)
+            return
+        }
         guard let data = try? Data(contentsOf: url), let image = NSImage(data: data) else {
             presentError("Couldn't read:\n\(url.path)")
             return
@@ -166,7 +223,7 @@ enum ScreenshotManager {
         NSScreen.screens.first { $0.frame.intersects(globalRect) } ?? NSScreen.main
     }
 
-    private static func timestamp() -> String {
+    static func timestamp() -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         return formatter.string(from: Date())

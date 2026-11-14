@@ -15,6 +15,19 @@ Everything runs on your Mac; nothing is uploaded anywhere.
 | **Multi-display** | The overlay covers every screen; select on whichever you like. |
 | **Adjust before saving** | Drag the 8 white handles to resize the selection, or nudge it with `↑ ↓ ← →` (`⇧` = 10 px). |
 
+## Recording video
+
+| Feature | How it works |
+|---|---|
+| **Record hotkey** | Default `⌘⇧8`, recordable in Settings. The overlay opens in record mode (red **● REC** badge). |
+| **Start instantly** | Drag an area and recording starts when you let go. `Space` + click records a window; a single click records the whole screen. |
+| **From the toolbar** | Already selected an area for a screenshot? Click **●** next to ✓ (or press `⌘R`) to record that same area instead. Your annotations and privacy blurs stay on top of the video as fixed overlays. |
+| **Countdown** | A 3‑2‑1 countdown gives you a moment to get ready (turn it off in Settings). |
+| **Stop** | Press the record hotkey again, click **■** on the floating pill, or click the red **● 0:12** timer in the menu bar. **✕** on the pill discards the recording. |
+| **Clean output** | The red dashed frame and the pill sit outside the recording and never appear in the video. |
+| **Quality** | Settings → Recording: **1080p** (default) or **4K**, at **60 fps** (default) or 30 fps. The video fits inside 1920×1080 / 3840×2160 and never upscales — a small area records at its native Retina pixels. |
+| **Result** | An H.264 **MP4** saved to your folder and **copied to the clipboard as a file**, so `⌘V` into Slack, Mail or Finder works. The thumbnail card shows a ▶ badge: click to play, drag out as a file. |
+
 ## Annotating
 
 A movable floating toolbar appears once a region is selected (drag its
@@ -60,7 +73,8 @@ Copy Image / Close All Pins.
 - **Capture Area** — same as the hotkey.
 - **Edit Last Capture** — reopens your newest screenshot in the annotator
   (crop with the handles, annotate, run the shield…). Saves as a new file.
-- **Recent Captures** — thumbnails of your last 6 shots with relative times:
+- **Record Area** — same as the record hotkey.
+- **Recent Captures** — thumbnails of your last 6 shots and recordings (▶) with relative times:
   **click to copy to the clipboard**, hold `⌥` to reveal in Finder, plus
   Open Screenshots Folder.
 - **Settings** — hotkey recorder, save folder (click the path to open it in
