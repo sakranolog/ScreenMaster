@@ -55,6 +55,15 @@ enum ToolbarPalette {
     ]
 }
 
+/// Fill opacity options for rectangles and ellipses. Solid is for covering
+/// things up; translucent is a highlighter-style tint.
+enum FillOpacity: Int, CaseIterable {
+    case solid = 0, half, light
+
+    var alpha: CGFloat { [1.0, 0.5, 0.25][rawValue] }
+    var label: String { ["Solid", "50% Opacity", "25% Opacity"][rawValue] }
+}
+
 /// One annotation placed on the capture. Coordinates live in the overlay
 /// view's space (bottom-left origin, points), so the same values drive both
 /// the on-screen preview and the final composited image.
@@ -63,6 +72,8 @@ struct Annotation {
     var start: CGPoint
     var end: CGPoint
     var color: NSColor
+    /// Interior color for rect/ellipse (already includes its opacity); nil = outline only.
+    var fillColor: NSColor?
     var lineWidth: CGFloat = StrokeSize.medium.lineWidth
     var fontSize: CGFloat = StrokeSize.medium.fontSize
     var text: String = ""
@@ -127,6 +138,8 @@ struct Annotation {
             // Filled areas: anywhere inside grabs them.
             return rect.insetBy(dx: -pad, dy: -pad).contains(point)
         case .rect, .ellipse:
+            // Filled shapes: anywhere inside grabs them.
+            if fillColor != nil { return rect.insetBy(dx: -pad, dy: -pad).contains(point) }
             // Outlines: near the border only, so clicks inside a big frame
             // can still target whatever is drawn within it.
             let outer = rect.insetBy(dx: -pad, dy: -pad)
@@ -232,6 +245,12 @@ enum AnnotationRenderer {
     }
 
     private static func drawShape(_ path: NSBezierPath, for a: Annotation, in cg: CGContext) {
+        if let fill = a.fillColor, a.tool == .rect || a.tool == .ellipse {
+            withShadow(cg) {
+                fill.setFill()
+                path.fill()
+            }
+        }
         withShadow(cg) {
             path.lineWidth = a.lineWidth
             path.lineJoinStyle = .round

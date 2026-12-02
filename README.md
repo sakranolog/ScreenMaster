@@ -76,8 +76,9 @@ background to move it):
   that suggests a blur over emails, phone numbers, names, credit cards,
   API keys and tokens. Suggestions are dashed yellow boxes — click one to
   toggle it; nothing is redacted without you seeing it.
-- **Size & color** — S/M/L strokes and a swatch menu; your last tool, size
-  and color are remembered.
+- **Size, color & fill** — S/M/L strokes, a swatch menu, and an optional
+  fill for rectangles/ellipses (solid, 50% or 25%); your last tool, size,
+  color and fill are remembered.
 - **Copy text (OCR)** — recognizes the text in the selection and puts it on
   the clipboard instead of an image.
 - **Pin** — floats the capture as a small always-on-top window right where

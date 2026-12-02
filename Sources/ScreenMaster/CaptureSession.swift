@@ -88,11 +88,38 @@ final class CaptureSession {
         Settings.shared.lastColorIndex = index
     }
 
+    /// Shape fill: palette index (nil = no fill) and opacity.
+    private(set) var currentFillIndex: Int?
+    private(set) var currentFillOpacity: FillOpacity = .solid
+
+    var currentFillColor: NSColor? {
+        currentFillIndex.map {
+            ToolbarPalette.colors[$0].color.withAlphaComponent(currentFillOpacity.alpha)
+        }
+    }
+
+    /// Change the fill for new shapes, and for the selected shape if any.
+    func setFill(index: Int?, opacity: FillOpacity? = nil) {
+        if let index, !ToolbarPalette.colors.indices.contains(index) { return }
+        currentFillIndex = index
+        if let opacity { currentFillOpacity = opacity }
+        Settings.shared.lastFillIndex = currentFillIndex
+        Settings.shared.lastFillOpacity = currentFillOpacity
+        if let selected = selectedAnnotationIndex,
+           let a = annotation(at: selected), a.tool == .rect || a.tool == .ellipse {
+            let fill = currentFillColor
+            updateAnnotation(at: selected) { $0.fillColor = fill }
+        }
+    }
+
     /// A fresh annotation pre-filled with the current tool/color/size.
     func makeAnnotation(at point: CGPoint) -> Annotation {
         var annotation = Annotation(tool: currentTool, start: point, end: point,
                                     color: currentColor)
         annotation.lineWidth = currentSize.lineWidth
+        if currentTool == .rect || currentTool == .ellipse {
+            annotation.fillColor = currentFillColor
+        }
         annotation.fontSize = currentSize.fontSize
         if currentTool == .step {
             annotation.text = String(nextStepNumber())
@@ -135,6 +162,8 @@ final class CaptureSession {
         currentTool = Settings.shared.lastTool
         currentColorIndex = Settings.shared.lastColorIndex
         currentSize = Settings.shared.lastSize
+        currentFillIndex = Settings.shared.lastFillIndex
+        currentFillOpacity = Settings.shared.lastFillOpacity
     }
 
     // MARK: - Lifecycle

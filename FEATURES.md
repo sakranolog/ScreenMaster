@@ -37,14 +37,15 @@ background or the ≡ grip to move it). Hover any button for an explanation.
 |---|---|
 | **Select** | Click an annotation to select it: drag to move, pull its endpoint/corner handles to reshape, `Delete` to remove, double-click text to rewrite it. Arrow keys nudge the selected annotation. |
 | **Arrow / Line** | Drag from start to end. |
-| **Rectangle / Ellipse** | Drag to outline or circle an area. |
+| **Rectangle / Ellipse** | Drag to outline or circle an area. Optional fill (see below). |
 | **Text** | Click, type, `Return` to commit (`Esc` cancels just the text). |
 | **Step numbers** | Click to stamp ① ② ③ — numbering is automatic. |
 | **Blur / Pixelate** | Drag over anything that shouldn't be readable. |
 | **🛡 Privacy shield** | Toggles an on-device scan of the selection (Apple Vision OCR + language tagging + pattern checks) that finds **emails, phone numbers, addresses, person names, credit cards (Luhn-checked), IBANs, SSNs, AWS/OpenAI/GitHub/Slack/Stripe keys, JWTs, bearer tokens and other high-entropy secrets**, and suggests a blur over each. Suggestions are dashed yellow boxes — click one to toggle it off/on. Nothing is ever redacted without being shown first, and it rescans when you move or resize the selection. |
 | **Size** | Small / Medium / Large — affects stroke width and text size. |
 | **Color** | Eight swatches. |
-| **Memory** | Your last tool, size and color are restored next capture. |
+| **Fill** | Fill rectangles and ellipses with any swatch color — solid, 50% or 25% opacity — or no fill. Applies to the selected shape too. |
+| **Memory** | Your last tool, size, color and fill are restored next capture. |
 
 **Finishing:** `Return`, double-click inside the selection, or `✓` saves the
 PNG to your folder **and** copies it to the clipboard. `⌘Z` undoes, `Esc`

@@ -9,6 +9,7 @@ final class AnnotationToolbar: NSPanel {
     private unowned let session: CaptureSession
     private var toolButtons: [(tool: AnnotationTool, button: NSButton)] = []
     private var colorButton: NSButton!
+    private var fillButton: NSButton!
     private var shieldButton: NSButton!
 
     /// True once the user has dragged the bar; the session stops
@@ -119,6 +120,14 @@ final class AnnotationToolbar: NSPanel {
                                  action: #selector(colorClicked(_:)), x: x, y: y)
         colorButton.image = Self.swatchImage(session.currentColor, diameter: 16)
         root.addSubview(colorButton)
+        x += buttonSize + 2
+
+        fillButton = makeButton(symbol: nil,
+                                tooltip: "Fill for rectangles & ellipses — none, a color, "
+                                       + "solid or see-through. Applies to the selected shape too.",
+                                action: #selector(fillClicked(_:)), x: x, y: y)
+        refreshFillButton()
+        root.addSubview(fillButton)
         x += buttonSize + 2
 
         x = addSeparator(to: root, x: x)
@@ -322,6 +331,56 @@ final class AnnotationToolbar: NSPanel {
         colorButton.image = Self.swatchImage(session.currentColor, diameter: 16)
     }
 
+    @objc private func fillClicked(_ sender: NSButton) {
+        let menu = NSMenu()
+        let none = NSMenuItem(title: "No Fill", action: #selector(fillPicked(_:)), keyEquivalent: "")
+        none.target = self
+        none.image = Self.noFillImage(diameter: 14)
+        none.representedObject = -1
+        none.state = session.currentFillIndex == nil ? .on : .off
+        menu.addItem(none)
+        menu.addItem(.separator())
+        for (index, entry) in ToolbarPalette.colors.enumerated() {
+            let item = NSMenuItem(title: entry.name, action: #selector(fillPicked(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.image = Self.fillSwatchImage(entry.color, diameter: 14)
+            item.representedObject = index
+            item.state = index == session.currentFillIndex ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        for opacity in FillOpacity.allCases {
+            let item = NSMenuItem(title: opacity.label, action: #selector(fillOpacityPicked(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = opacity.rawValue
+            item.state = opacity == session.currentFillOpacity ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.frame.height + 4), in: sender)
+    }
+
+    @objc private func fillPicked(_ item: NSMenuItem) {
+        guard let index = item.representedObject as? Int else { return }
+        session.setFill(index: index < 0 ? nil : index)
+        refreshFillButton()
+    }
+
+    @objc private func fillOpacityPicked(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? Int,
+              let opacity = FillOpacity(rawValue: raw) else { return }
+        // Picking an opacity with no fill set implies "fill with the stroke color".
+        session.setFill(index: session.currentFillIndex ?? session.currentColorIndex,
+                        opacity: opacity)
+        refreshFillButton()
+    }
+
+    private func refreshFillButton() {
+        fillButton.image = session.currentFillColor.map { Self.fillSwatchImage($0, diameter: 16) }
+            ?? Self.noFillImage(diameter: 16)
+    }
+
     @objc private func ocrClicked() { session.ocrCopy() }
     @objc private func pinClicked() { session.confirm(pin: true) }
     @objc private func undoClicked() { session.undo() }
@@ -337,6 +396,49 @@ final class AnnotationToolbar: NSPanel {
             NSColor.white.withAlphaComponent(0.9).setStroke()
             circle.lineWidth = 1
             circle.stroke()
+            return true
+        }
+    }
+}
+
+extension AnnotationToolbar {
+    /// A rounded square — reads as "fill" next to the round stroke-color dot.
+    static func fillSwatchImage(_ color: NSColor, diameter: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
+            let box = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3)
+            if color.alphaComponent < 1 {
+                // Checkerboard hint behind see-through fills.
+                NSColor(white: 0.55, alpha: 1).setFill(); box.fill()
+                NSColor(white: 0.85, alpha: 1).setFill()
+                let s = rect.width / 4
+                for row in 0..<4 { for col in 0..<4 where (row + col) % 2 == 0 {
+                    NSRect(x: CGFloat(col) * s, y: CGFloat(row) * s, width: s, height: s)
+                        .intersection(rect.insetBy(dx: 1, dy: 1)).fill()
+                } }
+            }
+            color.setFill()
+            box.fill()
+            NSColor.white.withAlphaComponent(0.9).setStroke()
+            box.lineWidth = 1
+            box.stroke()
+            return true
+        }
+    }
+
+    /// An empty square with a red diagonal slash: "no fill".
+    static func noFillImage(diameter: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
+            let inner = rect.insetBy(dx: 1, dy: 1)
+            let box = NSBezierPath(roundedRect: inner, xRadius: 3, yRadius: 3)
+            NSColor.white.withAlphaComponent(0.9).setStroke()
+            box.lineWidth = 1
+            box.stroke()
+            let slash = NSBezierPath()
+            slash.move(to: NSPoint(x: inner.minX + 1, y: inner.minY + 1))
+            slash.line(to: NSPoint(x: inner.maxX - 1, y: inner.maxY - 1))
+            slash.lineWidth = 1.5
+            NSColor.systemRed.setStroke()
+            slash.stroke()
             return true
         }
     }

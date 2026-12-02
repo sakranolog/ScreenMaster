@@ -16,6 +16,8 @@ final class Settings {
         static let lastTool = "annotate.lastTool"
         static let lastColorIndex = "annotate.lastColorIndex"
         static let lastSize = "annotate.lastSize"
+        static let lastFillIndex = "annotate.lastFillIndex"
+        static let lastFillOpacity = "annotate.lastFillOpacity"
         static let recordKeyCode = "recordHotkey.keyCode"
         static let recordModifiers = "recordHotkey.modifiers"
         static let recordCountdown = "record.countdown"
@@ -128,6 +130,27 @@ final class Settings {
             return StrokeSize(rawValue: raw) ?? .medium
         }
         set { defaults.set(newValue.rawValue, forKey: Keys.lastSize) }
+    }
+
+    /// Palette index for shape fill, or nil for no fill (the default).
+    var lastFillIndex: Int? {
+        get {
+            guard let index = defaults.object(forKey: Keys.lastFillIndex) as? Int,
+                  ToolbarPalette.colors.indices.contains(index) else { return nil }
+            return index
+        }
+        set {
+            if let newValue { defaults.set(newValue, forKey: Keys.lastFillIndex) }
+            else { defaults.removeObject(forKey: Keys.lastFillIndex) }
+        }
+    }
+
+    var lastFillOpacity: FillOpacity {
+        get {
+            guard let raw = defaults.object(forKey: Keys.lastFillOpacity) as? Int else { return .solid }
+            return FillOpacity(rawValue: raw) ?? .solid
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.lastFillOpacity) }
     }
 
     private func defaultFolder() -> URL {
