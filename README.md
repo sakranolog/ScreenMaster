@@ -21,6 +21,42 @@ A tiny macOS menu-bar app for area screenshots — like ShareX on Windows.
 - Press **`⌘⇧8`** (or ● in the toolbar) to **record the area as an MP4** instead —
   same drag, press again to stop
 
+## Recording Studio
+
+Open **Recording Studio…** from the menu bar. Name the session, choose a ZIP
+destination, and select any combination of cameras, microphones and system
+audio. Each selected camera has a live preview. Microphones and system
+audio show independent peak meters in dBFS, with red near clipping.
+Previewing activates selected devices without writing files. Deselect a
+source or close Studio to stop monitoring. **Refresh** reconnects devices.
+**Preview** takes a still of the selected display. **Full display**
+starts directly. **Area / window** opens the usual selection overlay. Drag to
+record a region or press Space and click a window.
+
+The resolution and frame rate apply to the screen. Studio settings apply to
+this session only. Cameras use 1080p when supported and otherwise use their
+session default. macOS asks for access to selected devices. Some devices
+share hardware and cannot run simultaneously. Try a short take first.
+
+Stop with the floating square, the menu bar timer or the record shortcut.
+Wait for **Saving ZIP…** to finish. The ZIP is copied to the clipboard.
+Allow room for the media and ZIP together. A partial capture keeps its
+working folder and reports missing sources.
+
+### Editing the bundle
+
+- Use `screen.mp4` as the main picture and `camera-N.mp4` for alternate views.
+- Each selected mic produces `microphone-N.m4a`. Optional `system.m4a` contains
+  computer playback. Audio is AAC at 48 kHz. Check for speaker bleed before mixing.
+- Read `timeline.json` and check `warnings`. Place each file's local zero at
+  `offsetSeconds` relative to the earliest captured sample. The timing comes
+  from sample timestamps on the Mac's host clock. No embedded SMPTE is required.
+  For longer takes, the final timestamp pair maps file seconds to timeline seconds
+  for drift correction. Preserve gaps and check lip sync for hardware latency.
+
+Run `bash Tests/studio-smoke.sh` with FFmpeg installed to check generated
+media, offset handling, archive integrity and missing-source recovery.
+
 ## Build
 
 ```bash

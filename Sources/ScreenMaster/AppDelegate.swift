@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
+        if CommandLine.arguments.contains("--studio") {
+            DispatchQueue.main.async { ScreenshotManager.recordBundle() }
+        }
 
         // Launch at login is on by default — applied once, so a later opt-out sticks.
         if !Settings.shared.appliedDefaultLoginItem {
@@ -56,6 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.target = nil
             button.action = nil
             statusItem.menu = statusMenu
+        case .saving:
+            button.image = NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: "Saving")
+            button.title = " Saving ZIP…"
+            button.toolTip = "Finalizing editing bundle"
+            button.action = nil
         case .countdown, .recording:
             let config = NSImage.SymbolConfiguration(paletteColors: [.systemRed])
             let image = NSImage(systemSymbolName: "record.circle.fill",
@@ -102,6 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordItem.image = NSImage(systemSymbolName: "record.circle",
                                    accessibilityDescription: "Record")
         menu.addItem(recordItem)
+
+        let bundle = NSMenuItem(title: "Recording Studio…",
+                                action: #selector(recordBundle), keyEquivalent: "")
+        bundle.target = self
+        bundle.image = NSImage(systemSymbolName: "video.badge.plus", accessibilityDescription: nil)
+        menu.addItem(bundle)
 
         editLastItem = NSMenuItem(title: "Edit Last Capture",
                                   action: #selector(editLast), keyEquivalent: "")
@@ -164,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.image = thumb
             item.representedObject = url
             item.toolTip = "\(url.lastPathComponent)\nClick to copy · Hold ⌥ to reveal in Finder"
+            if ScreenshotManager.isBundle(url) { item.title = "Editing bundle · " + title }
             if ScreenshotManager.isVideo(url) { item.title = "▶ " + title }
             recentsMenu.addItem(item)
 
@@ -192,6 +207,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func thumbnail(for url: URL, modified: Date) -> NSImage? {
         if let cached = thumbnailCache[url], cached.modified == modified {
             return cached.image
+        }
+        if ScreenshotManager.isBundle(url) {
+            return NSImage(systemSymbolName: "doc.zipper", accessibilityDescription: "Editing bundle")
         }
         if ScreenshotManager.isVideo(url) {
             guard let poster = ScreenshotManager.videoPoster(url, maxPixelSize: 320) else { return nil }
@@ -230,6 +248,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func capture() {
         ScreenshotManager.captureArea()
+    }
+
+    @MainActor @objc private func recordBundle() {
+        ScreenshotManager.recordBundle()
     }
 
     @objc private func record() {

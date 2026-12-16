@@ -30,6 +30,21 @@ enum ScreenshotManager {
         }
     }
 
+    @MainActor static func recordBundle() {
+        guard session == nil, !RecordingController.shared.isActive else { return }
+        guard Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") != nil,
+              Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
+            presentError("Open ScreenMaster.app to use camera and audio capture.")
+            return
+        }
+        Studio.show()
+    }
+
+    static func beginBundle(_ sources: BundleSources) {
+        guard !RecordingController.shared.isActive else { return }
+        start(mode: .record, sources: sources)
+    }
+
     /// Reopen the most recent screenshot in the annotator. Saves as a new
     /// file on confirm (never overwrites the original).
     static func editLastCapture() {
@@ -47,7 +62,7 @@ enum ScreenshotManager {
         start(mode: .edit(image: image, pointSize: pointSize))
     }
 
-    private static func start(mode: CaptureSession.Mode) {
+    private static func start(mode: CaptureSession.Mode, sources: BundleSources? = nil) {
         guard session == nil else { return }
 
         // Reading screen pixels needs Screen Recording permission.
@@ -59,7 +74,7 @@ enum ScreenshotManager {
             return
         }
 
-        let folder = Settings.shared.saveFolderURL
+        let folder = sources?.folder ?? Settings.shared.saveFolderURL
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -67,10 +82,19 @@ enum ScreenshotManager {
             return
         }
 
+        if let id = sources?.display {
+            guard let screen = NSScreen.screens.first(where: { $0.displayID == id }) else {
+                presentError("The selected display is no longer available.")
+                return
+            }
+            RecordingController.shared.start(globalRect: screen.frame, screen: screen, overlay: nil,
+                                             folder: folder, sources: sources)
+            return
+        }
         let newSession = CaptureSession(mode: mode) { outcome in
             session = nil
             guard let outcome else { return } // cancelled
-            handle(outcome, folder: folder)
+            handle(outcome, folder: folder, sources: sources)
         }
         session = newSession
         newSession.begin()
@@ -78,7 +102,7 @@ enum ScreenshotManager {
 
     // MARK: - Outcome handling
 
-    private static func handle(_ outcome: CaptureOutcome, folder: URL) {
+    private static func handle(_ outcome: CaptureOutcome, folder: URL, sources: BundleSources?) {
         switch outcome {
         case .image(let result, let pin):
             deliver(result, to: folder, pin: pin)
@@ -87,7 +111,7 @@ enum ScreenshotManager {
             guard let screen = NSScreen.screens.first(where: { $0.displayID == displayID })
             else { return }
             RecordingController.shared.start(globalRect: globalRect, screen: screen,
-                                             overlay: overlay, folder: folder)
+                                             overlay: overlay, folder: folder, sources: sources)
 
         case .text(let text, let globalRect):
             let screen = screenContaining(globalRect)
@@ -165,6 +189,10 @@ enum ScreenshotManager {
         return NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
     }
 
+    static func isBundle(_ url: URL) -> Bool {
+        url.lastPathComponent.hasPrefix("Editing Bundle ") && url.pathExtension == "zip"
+    }
+
     static func isVideo(_ url: URL) -> Bool {
         ["mp4", "mov"].contains(url.pathExtension.lowercased())
     }
@@ -185,7 +213,7 @@ enum ScreenshotManager {
                 .contentModificationDate ?? .distantPast
         }
         return urls
-            .filter { $0.pathExtension.lowercased() == "png" || (includeVideos && isVideo($0)) }
+            .filter { $0.pathExtension.lowercased() == "png" || (includeVideos && (isVideo($0) || isBundle($0))) }
             .sorted { modified($0) > modified($1) }
             .prefix(limit)
             .map { $0 }
@@ -193,12 +221,12 @@ enum ScreenshotManager {
 
     /// Copy a saved capture back onto the clipboard (Recent Captures menu).
     static func copyImageFile(_ url: URL) {
-        if isVideo(url) {
+        if isVideo(url) || isBundle(url) {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.writeObjects([url as NSURL])
             NSSound(named: "Pop")?.play()
-            ThumbnailHUD.showToast("Copied video to clipboard", on: NSScreen.main)
+            ThumbnailHUD.showToast(isBundle(url) ? "Editing ZIP copied" : "Copied video to clipboard", on: NSScreen.main)
             return
         }
         guard let data = try? Data(contentsOf: url), let image = NSImage(data: data) else {

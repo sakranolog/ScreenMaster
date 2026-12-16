@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 APP_NAME="ScreenMaster"
-APP_VERSION="2.0"
+APP_VERSION="2.2"
 BUNDLE_ID="com.screenmaster.app"
 BUILD_DIR=".build/release"
 APP_DIR="$APP_NAME.app"
@@ -13,7 +13,7 @@ APP_DIR="$APP_NAME.app"
 echo "==> Compiling (release)…"
 swift build -c release
 
-echo "==> Assembling $APP_DIR…"
+echo "==> Assembling ${APP_DIR}…"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
@@ -43,6 +43,14 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>13.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>Record the cameras you select as separate videos in an editing bundle.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Record selected microphone audio in an editing bundle.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Record system sound as a separate track in an editing bundle.</string>
+    <key>NSCameraUseContinuityCameraDeviceType</key>
+    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
@@ -64,6 +72,8 @@ else
     echo "    Screen Recording prompts on every rebuild)…"
     codesign --force --deep --sign - "$APP_DIR" 2>/dev/null || true
 fi
+
+if [[ "${INSTALL_APP:-1}" == 0 ]]; then exit 0; fi
 
 echo "==> Installing to /Applications…"
 killall "$APP_NAME" 2>/dev/null || true

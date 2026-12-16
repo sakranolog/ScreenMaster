@@ -75,6 +75,7 @@ Copy Image / Close All Pins.
 - **Edit Last Capture** — reopens your newest screenshot in the annotator
   (crop with the handles, annotate, run the shield…). Saves as a new file.
 - **Record Area** — same as the record hotkey.
+- **[Recording Studio…](README.md#recording-studio)** — choose a screen or area, multiple cameras and microphones, and system playback. Saves separate files with a JSON timeline in one ZIP.
 - **Recent Captures** — thumbnails of your last 6 shots and recordings (▶) with relative times:
   **click to copy to the clipboard**, hold `⌥` to reveal in Finder, plus
   Open Screenshots Folder.

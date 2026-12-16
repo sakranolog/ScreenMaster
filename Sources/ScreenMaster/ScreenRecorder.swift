@@ -25,6 +25,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     let outputURL: URL
+    let bundle: EditingBundle?
+    private(set) var firstPTS = CMTime.invalid
+    var interruption: String?
     /// Called on the main queue if the stream dies mid-recording.
     var onStreamError: ((Error) -> Void)?
 
@@ -39,7 +42,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lastPTS: CMTime = .invalid
     private var lastPixelBuffer: CVPixelBuffer?
 
-    init(outputURL: URL) {
+    init(outputURL: URL, bundle: EditingBundle? = nil) {
+        self.bundle = bundle
         self.outputURL = outputURL
     }
 
@@ -72,6 +76,13 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         config.colorSpaceName = CGColorSpace.sRGB
         config.showsCursor = true
         config.queueDepth = fps > 30 ? 8 : 6
+
+        if bundle?.system != nil {
+            config.capturesAudio = true
+            config.excludesCurrentProcessAudio = true
+            config.sampleRate = 48000
+            config.channelCount = 2
+        }
 
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
         // ~0.1 bits per pixel per frame: 1080p60 ≈ 12 Mbps, 4K60 ≈ 50 Mbps.
@@ -107,6 +118,11 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        if let system = bundle?.system {
+            try stream.addStreamOutput(system, type: .audio, sampleHandlerQueue: system.queue)
+        }
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        bundle?.tracks.forEach { $0.arm(at: now) }
         try await stream.startCapture()
         self.stream = stream
     }
@@ -124,7 +140,12 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Stop and delete whatever was written.
     func discard() {
-        stop { [outputURL] _ in try? FileManager.default.removeItem(at: outputURL) }
+        stop { [outputURL, bundle] _ in
+            Task {
+                await bundle?.finishTracks(discard: true)
+                try? FileManager.default.removeItem(at: bundle?.folder ?? outputURL)
+            }
+        }
     }
 
     private func finish(at stopTime: CMTime, completion: @escaping (Result<URL, Error>) -> Void) {
@@ -169,14 +190,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         else { return }
 
         let pts = sampleBuffer.presentationTimeStamp
+        guard input.isReadyForMoreMediaData else { return }
         if !sessionStarted {
             writer.startSession(atSourceTime: pts)
             sessionStarted = true
         } else if lastPTS.isValid, pts <= lastPTS {
             return
         }
-        guard input.isReadyForMoreMediaData else { return }
         if adaptor.append(pixelBuffer, withPresentationTime: pts) {
+            if !firstPTS.isValid { firstPTS = pts }
             lastPTS = pts
             lastPixelBuffer = pixelBuffer
         }
@@ -202,6 +224,7 @@ final class RecordingController {
         case idle
         case countdown
         case recording(started: Date)
+        case saving
     }
 
     private(set) var state: State = .idle {
@@ -230,7 +253,8 @@ final class RecordingController {
 
     /// Begin recording `globalRect` (AppKit global coordinates) on `screen`.
     /// `overlay` is drawn on top of the region for the whole recording.
-    func start(globalRect rawRect: CGRect, screen: NSScreen, overlay: NSImage?, folder: URL) {
+    func start(globalRect rawRect: CGRect, screen: NSScreen, overlay: NSImage?, folder: URL,
+               sources: BundleSources? = nil) {
         guard !isActive else { return }
         let rect = rawRect.integral.intersection(screen.frame)
         guard rect.width >= 8, rect.height >= 8 else { return }
@@ -238,9 +262,11 @@ final class RecordingController {
 
         let url = folder.appendingPathComponent(
             "Screen Recording \(ScreenshotManager.timestamp()).mp4")
-        let recorder = ScreenRecorder(outputURL: url)
-        recorder.onStreamError = { [weak self] error in
-            guard let self, self.isActive else { return }
+        let bundle = sources.map { EditingBundle(parent: folder, sources: $0) }
+        let recorder = ScreenRecorder(outputURL: bundle?.screenURL ?? url, bundle: bundle)
+        recorder.onStreamError = { [weak self, weak recorder] error in
+            guard let self, let recorder, self.recorder === recorder else { return }
+            recorder.interruption = error.localizedDescription
             NSLog("ScreenMaster: recording stream stopped: \(error)")
             self.stop() // save whatever we have
         }
@@ -262,7 +288,7 @@ final class RecordingController {
         self.pill = pill
 
         state = .countdown
-        if Settings.shared.recordCountdown {
+        if sources?.countdown ?? Settings.shared.recordCountdown {
             for (index, number) in [3, 2, 1].enumerated() {
                 let work = DispatchWorkItem { [weak self] in
                     self?.frameWindow?.showCountdown(number)
@@ -292,20 +318,24 @@ final class RecordingController {
                            width: globalRect.width, height: globalRect.height)
         let pixelSize = Self.outputPixelSize(points: globalRect.size,
                                              scale: screen.backingScaleFactor,
-                                             quality: Settings.shared.recordQuality)
+                                             quality: recorder.bundle?.sources.quality ?? Settings.shared.recordQuality)
         let included: Set<Int> = overlayWindow.map { [$0.windowNumber] } ?? []
 
         Task { @MainActor in
             do {
+                if let bundle = recorder.bundle {
+                    try await Task.detached { try bundle.prepare() }.value
+                    guard self.recorder === recorder else { recorder.discard(); return }
+                }
                 try await recorder.start(displayID: screen.displayID, sourceRect: local,
-                                         pixelSize: pixelSize, fps: Settings.shared.recordFPS,
+                                         pixelSize: pixelSize, fps: recorder.bundle?.sources.fps ?? Settings.shared.recordFPS,
                                          includedWindowNumbers: included)
                 guard self.state == .countdown, self.recorder === recorder else {
                     recorder.discard() // cancelled while starting
                     return
                 }
                 self.state = .recording(started: Date())
-                NSSound(named: "Tink")?.play()
+                if recorder.bundle == nil { NSSound(named: "Tink")?.play() }
                 self.ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                     guard let self else { return }
                     self.pill?.update(elapsed: self.elapsed)
@@ -313,6 +343,10 @@ final class RecordingController {
                 }
                 self.pill?.update(elapsed: 0)
             } catch {
+                if recorder.bundle?.prepared == true {
+                    recorder.discard()
+                }
+                guard self.recorder === recorder else { return }
                 self.teardown()
                 ScreenshotManager.presentError("Couldn't start recording.\n\n\(error.localizedDescription)")
             }
@@ -322,13 +356,41 @@ final class RecordingController {
     /// Stop and save. During the countdown this cancels instead.
     func stop() {
         switch state {
-        case .idle:
+        case .idle, .saving:
             return
         case .countdown:
             cancel()
         case .recording:
             let recorder = self.recorder
             let rect = globalRect
+            if let recorder, let bundle = recorder.bundle {
+                teardown(next: .saving)
+                Task { @MainActor in
+                    async let tracks: Void = bundle.finishTracks(discard: false)
+                    let result = await withCheckedContinuation { continuation in
+                        recorder.stop { continuation.resume(returning: $0) }
+                    }
+                    await tracks
+                    var screenError: Error?
+                    if case .failure(let error) = result { screenError = error }
+                    do {
+                        let timeline = try await bundle.package(screenStart: recorder.firstPTS,
+                                                                screenError: screenError,
+                                                                interruption: recorder.interruption)
+                        self.state = .idle
+                        ScreenshotManager.copyImageFile(bundle.archive)
+                        if !timeline.warnings.isEmpty {
+                            ScreenshotManager.presentError("Partial ZIP saved. Original files kept in \(bundle.folder.path)\n\n"
+                                + timeline.warnings.joined(separator: "\n"))
+                        }
+                    } catch {
+                        self.state = .idle
+                        ScreenshotManager.presentError("Couldn’t finish ZIP. Check \(bundle.folder.path)\n\n"
+                            + error.localizedDescription)
+                    }
+                }
+                return
+            }
             teardown()
             recorder?.stop { result in
                 switch result {
@@ -350,7 +412,7 @@ final class RecordingController {
         if wasRecording { recorder?.discard() }
     }
 
-    private func teardown() {
+    private func teardown(next: State = .idle) {
         countdownWork.forEach { $0.cancel() }
         countdownWork = []
         ticker?.invalidate()
@@ -362,7 +424,7 @@ final class RecordingController {
         pill?.orderOut(nil)
         pill = nil
         recorder = nil
-        state = .idle
+        state = next
     }
 
     // MARK: Helpers
